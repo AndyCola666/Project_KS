@@ -62,6 +62,22 @@ const tamanoPagina = 60;
 let resultadosFiltrados = [];
 let resultadosAleatorios = [];
 
+const audioFondo = document.createElement('audio');
+audioFondo.src = 'assets/Fondo1.wav'; 
+audioFondo.loop = true;
+audioFondo.volume = 0.25; // Volumen bajo por defecto
+document.body.appendChild(audioFondo);
+
+const audioPopup = document.createElement('audio');
+audioPopup.src = 'assets/sfx_popup.wav'; 
+audioPopup.volume = 0.4;
+document.body.appendChild(audioPopup);
+
+const audioHover = document.createElement('audio');
+audioHover.src = 'assets/sfx_card2.wav'; // Cambia la ruta por tu archivo
+audioHover.volume = 0.1;
+document.body.appendChild(audioHover);
+
 // ==============================
 // 2. 🧩 FILTROS Y BÚSQUEDA
 // ==============================
@@ -321,79 +337,108 @@ document.addEventListener('click', (e) => {
 function mostrarVideos(videos, reemplazar = true) {
   seccionReproductor.style.display = 'none';
   grid.style.display = 'grid';
+  // Música de fondo solo si está activa
+  if (localStorage.getItem('musicaFondoActiva') !== 'false' && audioFondo.paused) {
+    audioFondo.play();
+  }
 
-  const vista = localStorage.getItem('vistaGrid') || 'normal';
-  grid.className = 'grid';
-  if (vista === 'mosaico') grid.classList.add('mosaico');
+  // Pantalla de carga
+  mostrarPantallaCarga();
 
-  const mostrarInfo = localStorage.getItem('mostrarInfoCanciones') !== 'false';
+  requestAnimationFrame(() => {
+    const vista = localStorage.getItem('vistaGrid') || 'normal';
+    grid.className = 'grid';
+    if (vista === 'mosaico') grid.classList.add('mosaico');
 
-  const inicio = indicePagina * tamanoPagina;
-  const fin = inicio + tamanoPagina;
-  const pagina = videos.slice(inicio, fin);
+    const mostrarInfo = localStorage.getItem('mostrarInfoCanciones') !== 'false';
 
-  // Usar DocumentFragment para optimizar el renderizado
-  const fragment = document.createDocumentFragment();
+    const inicio = indicePagina * tamanoPagina;
+    const fin = inicio + tamanoPagina;
+    const pagina = videos.slice(inicio, fin);
 
-  pagina.forEach(video => {
-    const card = document.createElement('div');
-    card.classList.add('card');
+    const fragment = document.createDocumentFragment();
 
-    const img = document.createElement('img');
-    img.src = video.imagen ? `file://${video.imagen}` : 'https://via.placeholder.com/300x170/000000/ffffff?text=Video';
-    img.alt = video.titulo;
-    img.loading = 'lazy'; // Lazy loading para imágenes
+    pagina.forEach(video => {
+      const card = document.createElement('div');
+      card.classList.add('card');
 
-    const titulo = document.createElement('h3');
-    titulo.textContent = video.titulo.replace(/\.[^/.]+$/, "");
+      const img = document.createElement('img');
+        img.alt = video.titulo;
+        img.loading = 'lazy';
 
-    card.appendChild(img);
-    card.appendChild(titulo);
+        if (video.imagen && video.imagen.length > 0) {
+          img.src = `file://${video.imagen}`;
+          img.onerror = () => {
+            img.src = 'https://via.placeholder.com/300x170/000000/ffffff?text=Video';
+          };
+        } else {
+          img.src = 'https://via.placeholder.com/300x170/000000/ffffff?text=Video';
+        }
 
-    if (mostrarInfo) {
-      const artista = document.createElement('p');
-      artista.textContent = `Artista: ${video.artista || 'Desconocido'}`;
+      const titulo = document.createElement('h3');
+      titulo.textContent = video.titulo.replace(/\.[^/.]+$/, "");
 
-      const genero = document.createElement('p');
-      genero.textContent = `Género: ${video.genero || 'Desconocido'}`;
+      card.appendChild(img);
+      card.appendChild(titulo);
 
-      card.appendChild(artista);
-      card.appendChild(genero);
-    }
+      if (mostrarInfo) {
+        const artista = document.createElement('p');
+        artista.textContent = `Artista: ${video.artista || 'Desconocido'}`;
 
-    card.onclick = () => {
-      miniPlayer.style.display = 'none';
-      player.pause();
-      videoPrincipal.appendChild(player);
-      seccionReproductor.style.display = 'block';
-      grid.style.display = 'none';
-      botonMas.style.display = 'none';
-      filtrosBarra.classList.remove('visible');
-      player.src = video.ruta;
-      player.play();
-      videoActualRuta = video.ruta;
-      llenarRecomendados(video);
-      iconBuscar.style.display = 'none';
-      iconRegresarSidebar.style.display = 'block';
-      tituloVideo.textContent = video.titulo.replace(/\.[^/.]+$/, "");
-      document.getElementById("video-principal").scrollIntoView({ behavior: "smooth", block: "start" });
-    };
+        const genero = document.createElement('p');
+        genero.textContent = `Género: ${video.genero || 'Desconocido'}`;
 
-    card.addEventListener('contextmenu', e => {
-      e.preventDefault();
-      mostrarMenuContextual(e.pageX, e.pageY, video);
+        card.appendChild(artista);
+        card.appendChild(genero);
+      }
+
+        card.addEventListener('mouseenter', () => {
+          if (localStorage.getItem('efectosSonidoActivos') !== 'false') {
+            audioHover.currentTime = 0;
+            audioHover.play();
+          }
+        });
+
+      card.onclick = () => {
+        audioFondo.pause();
+        miniPlayer.style.display = 'none';
+        player.pause();
+        videoPrincipal.appendChild(player);
+        seccionReproductor.style.display = 'block';
+        grid.style.display = 'none';
+        botonMas.style.display = 'none';
+        filtrosBarra.classList.remove('visible');
+        player.src = video.ruta;
+        player.play();
+        videoActualRuta = video.ruta;
+        llenarRecomendados(video);
+        iconBuscar.style.display = 'none';
+        iconRegresarSidebar.style.display = 'block';
+        tituloVideo.textContent = video.titulo.replace(/\.[^/.]+$/, "");
+        document.getElementById("video-principal").scrollIntoView({ behavior: "smooth", block: "start" });
+      };
+
+      card.addEventListener('contextmenu', e => {
+        e.preventDefault();
+        mostrarMenuContextual(e.pageX, e.pageY, video);
+      });
+
+      fragment.appendChild(card);
     });
 
-    fragment.appendChild(card);
+    if (reemplazar) {
+      grid.innerHTML = '';
+    }
+    grid.appendChild(fragment);
+
+    mostrarBotonCargarMas(videos.length);
+
+    // Oculta pantalla de carga
+    ocultarPantallaCarga();
   });
-
-  if (reemplazar) {
-    grid.innerHTML = '';
-  }
-  grid.appendChild(fragment);
-
-  mostrarBotonCargarMas(videos.length);
 }
+
+
 
 function mostrarBotonCargarMas(totalVideos) {
   const hayMasPaginas = (indicePagina + 1) * tamanoPagina < totalVideos;
@@ -413,6 +458,44 @@ function mezclarArray(array) {
     [array[i], array[j]] = [array[j], array[i]];
   }
   return array;
+}
+
+function mostrarPantallaCarga() {
+  let loader = document.getElementById('pantalla-carga');
+  if (!loader) {
+    loader = document.createElement('div');
+    loader.id = 'pantalla-carga';
+    loader.style.position = 'fixed';
+    loader.style.top = 0;
+    loader.style.left = 0;
+    loader.style.width = '100vw';
+    loader.style.height = '100vh';
+    loader.style.background = 'rgba(0,0,0,0.6)';
+    loader.style.display = 'flex';
+    loader.style.alignItems = 'center';
+    loader.style.justifyContent = 'center';
+    loader.style.zIndex = 9999;
+    loader.innerHTML = `
+    <div style="background:#232323;padding:32px 48px;border-radius:16px;box-shadow:0 4px 32px #000a;text-align:center;">
+        <div class="loader-spinner" style="margin-bottom:18px;">
+          <svg width="48" height="48" viewBox="0 0 48 48">
+            <circle cx="24" cy="24" r="20" stroke="#27ae60" stroke-width="4" fill="none" stroke-dasharray="100" stroke-dashoffset="60">
+              <animateTransform attributeName="transform" type="rotate" from="0 24 24" to="360 24 24" dur="1s" repeatCount="indefinite"/>
+            </circle>
+          </svg>
+        </div>
+        <div style="color:#fff;font-size:18px;">Cargando videos...</div>
+      </div>
+    `;
+    document.body.appendChild(loader);
+  } else {
+    loader.style.display = 'flex';
+  }
+}
+
+function ocultarPantallaCarga() {
+  const loader = document.getElementById('pantalla-carga');
+  if (loader) loader.style.display = 'none';
 }
 //Animación banner
 window.addEventListener('DOMContentLoaded', () => {
@@ -476,6 +559,9 @@ miniClose.addEventListener('click', (e) => {
   const cerrarMiniPlayer = () => {
     miniPlayer.style.display = 'none';
     modoMiniPlayer = false;
+    if ((player.paused || !player.src)) {
+      reanudarAudioFondoSiActivo();
+    }
   };
   const indexEnFila = filaReproduccion.findIndex(v => v.ruta === videoActualRuta);
   if (indexEnFila !== -1) {
@@ -515,12 +601,16 @@ player.addEventListener('ended', () => {
       filaReproduccion.shift();
     }
     reproducirDesdeFila();
+  } else {
+    // No hay más videos, reanuda el audio de fondo
+    reanudarAudioFondoSiActivo();
   }
 });
 
 // ==============================
 // 5. 🎵 FILA DE REPRODUCCIÓN
 // ==============================
+
 function mostrarVistaFila() {
   listaFila.innerHTML = '';
   filaReproduccion.forEach((video, i) => {
@@ -626,12 +716,19 @@ function reproducirDesdeFila(indice = 0) {
     if (iconBuscar) iconBuscar.style.display = 'block';
     if (iconRegresarSidebar) iconRegresarSidebar.style.display = 'none';
     mostrarPopup('La fila se ha terminado. Agrega nuevas canciones.');
-    return;
+    // Reanuda el audio de fondo cuando regresa al grid
+    if (player.paused && !modoMiniPlayer) {
+      audioFondo.currentTime = 0;
+      audioFondo.play();
+    }
+    return;;
   }
   if (indice > 0) {
     filaReproduccion.splice(0, indice);
   }
   const video = filaReproduccion[0];
+  // Pausa el audio de fondo en ambos modos
+  audioFondo.pause();
   if (modoMiniPlayer) {
     miniPlayer.appendChild(player);
     miniPlayer.style.display = 'block';
@@ -671,7 +768,7 @@ function llenarRecomendados(videoBase) {
     })
     .filter(v => v.score > 0) // descartar totalmente irrelevantes
     .sort((a, b) => b.score - a.score) // ordenar por puntuación descendente
-    .slice(0, 10); // tomar los 10 mejores
+    .slice(0, 12); // tomar los 12 mejores
 
   // Generar tarjetas
   candidatos.forEach(video => {
@@ -679,10 +776,16 @@ function llenarRecomendados(videoBase) {
     card.classList.add('card');
 
     const img = document.createElement('img');
-    img.src = video.imagen
-      ? `file://${video.imagen}`
-      : 'https://via.placeholder.com/300x170/000000/ffffff?text=Video';
-    img.alt = video.titulo;
+      img.alt = video.titulo;
+
+      if (video.imagen && video.imagen.length > 0) {
+        img.src = `file://${video.imagen}`;
+        img.onerror = () => {
+          img.src = 'https://via.placeholder.com/300x170/000000/ffffff?text=Video';
+        };
+      } else {
+        img.src = 'https://via.placeholder.com/300x170/000000/ffffff?text=Video';
+      }
 
     const titulo = document.createElement('h3');
     titulo.textContent = video.titulo.replace(/\.[^/.]+$/, "");
@@ -691,6 +794,7 @@ function llenarRecomendados(videoBase) {
     card.appendChild(titulo);
 
     card.onclick = () => {
+      audioFondo.pause();
       videoPrincipal.appendChild(player);
       seccionReproductor.style.display = 'block';
       grid.style.display = 'none';
@@ -828,22 +932,35 @@ ajustesIconos.forEach(btn => {
   });
 });
 
-// Función para mostrar el contenido de la sección seleccionada
 function mostrarAjuste(seccion) {
-  // Inserta el HTML de la sección (usa clases, no estilos inline)
   ajustesContenido.innerHTML = ajustesVistas[seccion] || '';
-
-  // Resalta el ícono activo en el sidebar de ajustes
-ajustesIconos.forEach(btn => {
+  ajustesIconos.forEach(btn => {
   btn.classList.toggle('activo', btn.dataset.ajuste === seccion);
 });
-  // Configuración para sección "General"
   if (seccion === 'general') {
     const chkInfo = document.getElementById('chk-info-canciones');
     chkInfo.checked = localStorage.getItem('mostrarInfoCanciones') !== 'false';
     chkInfo.addEventListener('change', () => {
       localStorage.setItem('mostrarInfoCanciones', chkInfo.checked ? 'true' : 'false');
       mostrarVideos(videosOriginales);
+    });
+
+    const chkMusicaFondo = document.getElementById('chk-musica-fondo');
+    chkMusicaFondo.checked = localStorage.getItem('musicaFondoActiva') !== 'false';
+    chkMusicaFondo.addEventListener('change', () => {
+      localStorage.setItem('musicaFondoActiva', chkMusicaFondo.checked ? 'true' : 'false');
+      if (!chkMusicaFondo.checked) {
+        audioFondo.pause();
+      } else if (grid.style.display === 'grid' && player.paused) {
+        audioFondo.currentTime = 0;
+        audioFondo.play();
+      }
+    });
+
+    const chkEfectos = document.getElementById('chk-efectos-sonido');
+    chkEfectos.checked = localStorage.getItem('efectosSonidoActivos') !== 'false';
+    chkEfectos.addEventListener('change', () => {
+      localStorage.setItem('efectosSonidoActivos', chkEfectos.checked ? 'true' : 'false');
     });
   }
 
@@ -1331,6 +1448,10 @@ function mostrarConfirmacion(mensaje, onConfirm, onCancel) {
 function mostrarPopup(mensaje, tipo = 'info') {
   const anterior = document.getElementById('popup-msg');
   if (anterior) anterior.remove();
+  if (localStorage.getItem('efectosSonidoActivos') !== 'false') {
+    audioPopup.currentTime = 0;
+    audioPopup.play();
+  }
 
   const popup = document.createElement('div');
   popup.id = 'popup-msg';
@@ -1356,4 +1477,55 @@ function mostrarPopup(mensaje, tipo = 'info') {
     }, { once: true });
   }, 2200);
 }
+
+// ==============================
+// 10. 🎥 PANTALLA DE CARGA
+// ==============================
+
+function mostrarPantallaCarga() {
+  const existente = document.getElementById('pantalla-carga');
+  if (existente) return;
+
+  const overlay = document.createElement('div');
+  overlay.id = 'pantalla-carga';
+  overlay.style.position = 'fixed';
+  overlay.style.top = 0;
+  overlay.style.left = 0;
+  overlay.style.width = '100vw';
+  overlay.style.height = '100vh';
+  overlay.style.background = 'rgba(0,0,0,0.8)';
+  overlay.style.zIndex = 30000;
+  overlay.style.display = 'flex';
+  overlay.style.alignItems = 'center';
+  overlay.style.justifyContent = 'center';
+
+  const spinner = document.createElement('div');
+  spinner.className = 'spinner';
+  spinner.style.width = '64px';
+  spinner.style.height = '64px';
+  spinner.style.border = '8px solid rgba(255,255,255,0.2)';
+  spinner.style.borderTop = '8px solid #fff';
+  spinner.style.borderRadius = '50%';
+  spinner.style.animation = 'spin 0.8s linear infinite';
+
+  overlay.appendChild(spinner);
+  document.body.appendChild(overlay);
+}
+
+function ocultarPantallaCarga() {
+  const pantalla = document.getElementById('pantalla-carga');
+  if (pantalla) {
+    pantalla.remove();
+  }
+}
+
+// Animación CSS para el spinner
+const style = document.createElement('style');
+style.textContent = `
+  @keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+`;
+document.head.appendChild(style);
 

@@ -4,12 +4,22 @@ const fs = require('fs');
 const mm = require('music-metadata');
 const Database = require('better-sqlite3');
 
+if (require('electron-squirrel-startup')) {
+  app.quit();
+}
 
-const dbDir = path.join(__dirname, 'src', 'data');
+// Determinar ruta de la base de datos
+const dev = !app.isPackaged;
+const dbDir = dev
+  ? path.join(__dirname, 'src', 'data')       // Desarrollo
+  : app.getPath('userData');                  // Producción empaquetada
+
 if (!fs.existsSync(dbDir)) fs.mkdirSync(dbDir, { recursive: true });
 
-const db = new Database(path.join(dbDir, 'videos.sqlite'));
+const dbPath = path.join(dbDir, 'videos.sqlite');
+const db = new Database(dbPath);
 
+// Crear tablas si no existen
 db.exec(`
   CREATE TABLE IF NOT EXISTS artistas (
     id INTEGER PRIMARY KEY,
@@ -27,19 +37,20 @@ db.exec(`
     FOREIGN KEY (artista_id) REFERENCES artistas(id)
   );
 
-    CREATE TABLE IF NOT EXISTS administradores (
+  CREATE TABLE IF NOT EXISTS administradores (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     usuario TEXT UNIQUE NOT NULL,
     password TEXT NOT NULL
   );
 `);
 
+// Crear admin por defecto si no existe
 const adminPorDefecto = db.prepare('SELECT * FROM administradores WHERE usuario = ?').get('admin');
 if (!adminPorDefecto) {
   db.prepare('INSERT INTO administradores (usuario, password) VALUES (?, ?)').run('admin', 'admin');
 }
 
-
+// Función para obtener archivos recursivamente
 function obtenerArchivosRecursivos(carpeta, extensiones = ['.mp4', '.mkv', '.avi', '.mov']) {
   let archivos = [];
   const items = fs.readdirSync(carpeta, { withFileTypes: true });
@@ -54,12 +65,13 @@ function obtenerArchivosRecursivos(carpeta, extensiones = ['.mp4', '.mkv', '.avi
   return archivos;
 }
 
+// Función para obtener una imagen aleatoria de un artista
 function buscarImagenAleatoriaDesdeCarpeta(carpetaImagenes, nombreArtista) {
   const carpetaArtista = path.join(carpetaImagenes, nombreArtista);
   if (!fs.existsSync(carpetaArtista)) return null;
 
   const imagenes = fs.readdirSync(carpetaArtista).filter(img => {
-    return ['.jpg', '.jpeg', '.png'].includes(path.extname(img).toLowerCase());
+    return ['.jpg', '.jpeg', '.png', '.webp', '.avif'].includes(path.extname(img).toLowerCase());
   });
 
   if (imagenes.length === 0) return null;
@@ -68,6 +80,7 @@ function buscarImagenAleatoriaDesdeCarpeta(carpetaImagenes, nombreArtista) {
   return path.join(carpetaArtista, imagen);
 }
 
+// Función para escanear carpeta de karaoke y actualizar base de datos
 async function escanearCarpeta(carpetaRaiz) {
   const carpetaVideos = path.join(carpetaRaiz, 'Artistas');
   const carpetaImagenes = path.join(carpetaRaiz, 'carpeta_imagenes');
@@ -121,6 +134,7 @@ async function escanearCarpeta(carpetaRaiz) {
   });
 }
 
+// Crear ventana principal
 function createWindow() {
   const win = new BrowserWindow({
     width: 900,
@@ -132,6 +146,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'src', 'index.html'));
 }
 
+// Registro de atajo para abrir DevTools
 app.whenReady().then(() => {
   globalShortcut.register('CommandOrControl+Shift+I', () => {
     const focusedWindow = BrowserWindow.getFocusedWindow();
@@ -140,6 +155,7 @@ app.whenReady().then(() => {
   createWindow();
 });
 
+// IPC handlers
 ipcMain.handle('seleccionar-carpeta', async () => {
   const resultado = await dialog.showOpenDialog({ properties: ['openDirectory'] });
   if (resultado.canceled || resultado.filePaths.length === 0) return { ruta: null, videos: [] };
@@ -153,66 +169,39 @@ ipcMain.handle('actualizar-base', async (_, rutaCarpeta) => {
   return await escanearCarpeta(rutaCarpeta);
 });
 
+// Admin
 ipcMain.handle('admin-login', (event, usuario, password) => {
   const row = db.prepare('SELECT * FROM administradores WHERE usuario = ? AND password = ?').get(usuario, password);
-  if (row) {
-    return { ok: true, admin: { id: row.id, usuario: row.usuario } };
-  } else {
-    return { ok: false, error: 'Usuario o contraseña incorrectos.' };
-  }
+  return row ? { ok: true, admin: { id: row.id, usuario: row.usuario } } : { ok: false, error: 'Usuario o contraseña incorrectos.' };
 });
 
-// Obtener todos los administradores (solo id y usuario)
-ipcMain.handle('admin-listar', () => {
-  return db.prepare('SELECT id, usuario FROM administradores').all();
-});
-
-// Agregar un nuevo administrador
+ipcMain.handle('admin-listar', () => db.prepare('SELECT id, usuario FROM administradores').all());
 ipcMain.handle('admin-agregar', (event, usuario, password) => {
-  try {
-    db.prepare('INSERT INTO administradores (usuario, password) VALUES (?, ?)').run(usuario, password);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
+  try { db.prepare('INSERT INTO administradores (usuario, password) VALUES (?, ?)').run(usuario, password); return { ok: true }; }
+  catch (e) { return { ok: false, error: e.message }; }
 });
-
-// Editar usuario y/o contraseña del admin actual
 ipcMain.handle('admin-editar', (event, id, nuevoUsuario, nuevaPassword) => {
   try {
+    let artista_id = null;
     db.prepare('UPDATE administradores SET usuario = ?, password = ? WHERE id = ?').run(nuevoUsuario, nuevaPassword, id);
     return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
+  } catch (e) { return { ok: false, error: e.message }; }
 });
-
-// Eliminar un administrador por id
 ipcMain.handle('admin-eliminar', (event, id) => {
-  try {
-    db.prepare('DELETE FROM administradores WHERE id = ?').run(id);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
+  try { db.prepare('DELETE FROM administradores WHERE id = ?').run(id); return { ok: true }; }
+  catch (e) { return { ok: false, error: e.message }; }
 });
 
-// Obtener todos los videos
-ipcMain.handle('videos-listar', () => {
-  return db.prepare(`
-    SELECT videos.*, artistas.nombre as artista
-    FROM videos
-    LEFT JOIN artistas ON videos.artista_id = artistas.id
-  `).all();
-});
+// Videos
+ipcMain.handle('videos-listar', () => db.prepare(`
+  SELECT videos.*, artistas.nombre as artista
+  FROM videos
+  LEFT JOIN artistas ON videos.artista_id = artistas.id
+`).all());
 
-// Editar metadatos de un video
 ipcMain.handle('video-editar-metadatos', (event, id, datos) => {
   let artista_id = null;
-
-  // Si el usuario ingresó un nombre de artista
   if (datos.artista && datos.artista.trim() !== '') {
-    // Busca el artista, si no existe lo crea
     let artista = db.prepare('SELECT id FROM artistas WHERE nombre = ?').get(datos.artista.trim());
     if (!artista) {
       const info = db.prepare('INSERT INTO artistas (nombre) VALUES (?)').run(datos.artista.trim());
@@ -221,7 +210,6 @@ ipcMain.handle('video-editar-metadatos', (event, id, datos) => {
       artista_id = artista.id;
     }
   } else {
-    // Si el campo artista está vacío, conserva el artista_id actual
     const video = db.prepare('SELECT artista_id FROM videos WHERE id = ?').get(id);
     artista_id = video ? video.artista_id : null;
   }
@@ -242,6 +230,6 @@ ipcMain.handle('video-editar-metadatos', (event, id, datos) => {
     datos.decada,
     id
   );
+
   return { ok: true };
 });
-
